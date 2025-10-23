@@ -1,0 +1,20 @@
+{
+  "name": "hs-matching-prototype",
+  "version": "1.0.0",
+  "description": "인문/사회 계열 전공·직무 매칭 프로토타입",
+  "main": "index.html",
+  "scripts": {
+    "dev": "serve .",
+    "build": "echo 'Static site - no build needed'",
+    "start": "serve ."
+  },
+  "keywords": ["career", "matching", "humanities", "social-science", "riasec"],
+  "author": "KPC",
+  "license": "MIT",
+  "devDependencies": {
+    "serve": "^14.2.1"
+  },
+  "engines": {
+    "node": ">=16"
+  }
+}

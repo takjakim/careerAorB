@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>인문/사회 전공·직무 매칭 프로토타입</title>
+    <meta name="description" content="RIASEC 기반 인문/사회 계열 전공과 직무를 매칭해주는 적응형 진로 탐색 도구">
+    <meta name="keywords" content="진로, 전공, 직무, 매칭, 인문학, 사회과학, RIASEC">
+    
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://hs-matching.vercel.app/">
+    <meta property="og:title" content="인문/사회 전공·직무 매칭">
+    <meta property="og:description" content="29개 문항으로 나에게 맞는 전공과 직무를 찾아보세요">
+    
+    <!-- Twitter -->
+    <meta property="twitter:card" content="summary_large_image">
+    <meta property="twitter:title" content="인문/사회 전공·직무 매칭">
+    <meta property="twitter:description" content="29개 문항으로 나에게 맞는 전공과 직무를 찾아보세요">
+    
+    <!-- External Libraries -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/framer-motion@10/dist/framer-motion.js"></script>
+    <script src="https://unpkg.com/recharts@2.8.0/umd/Recharts.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Tailwind Config -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    animation: {
+                        'fade-in': 'fadeIn 0.5s ease-in-out',
+                        'slide-up': 'slideUp 0.3s ease-out'
+                    },
+                    keyframes: {
+                        fadeIn: {
+                            '0%': { opacity: '0' },
+                            '100%': { opacity: '1' }
+                        },
+                        slideUp: {
+                            '0%': { transform: 'translateY(10px)', opacity: '0' },
+                            '100%': { transform: 'translateY(0)', opacity: '1' }
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <style>
+        body { 
+            margin: 0; 
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', sans-serif;
+            line-height: 1.6;
+        }
+        .loading {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-size: 18px;
+            color: #64748b;
+        }
+        .error {
+            color: #ef4444;
+            text-align: center;
+            padding: 2rem;
+        }
+    </style>
+</head>
+<body>
+    <div id="root">
+        <div class="loading">
+            <div>로딩 중...</div>
+        </div>
+    </div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+        const { motion, AnimatePresence } = Motion;
+        const { Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer } = Recharts;
+
+        // ----- 공통 차원 정의 -----
+        const DIMS = ["R", "E", "I", "S", "C", "A", "V"];
+
+        // ----- 문항 세트 (기존 24 + R형 5 = 29) -----
+        const QUESTIONS = [
+          { id: 1, prompt: "두 활동 중 더 끌리는 것은?", A: { text: "사람들 앞에서 메시지를 설계하고 설득력 있게 전달하기", weights: [["E", 1],["A", 0.5],["S", 0.5]] }, B: { text: "사회 현상을 데이터와 문헌으로 분석해 원인과 함의를 도출하기", weights: [["I", 1],["C", 0.5]] } },
+          { id: 2, prompt: "팀 프로젝트에서 선호하는 역할은?", A: { text: "구성원 의견을 조율하고 방향을 제시하는 퍼실리테이터", weights: [["S", 1],["E", 0.5]] }, B: { text: "자료를 구조화하고 일정과 체크리스트로 체계화하는 코디네이터", weights: [["C", 1],["I", 0.5]] } },
+          { id: 3, prompt: "회의에서 더 보람찬 순간은?", A: { text: "새로운 아이디어로 팀의 시각을 전환시켰을 때", weights: [["A", 1],["E", 0.5]] }, B: { text: "근거 자료로 논리적 합의를 이끌어냈을 때", weights: [["I", 1],["C", 0.5]] } },
+          { id: 4, prompt: "어떤 과제가 더 의미 있나요?", A: { text: "지역 사회 문제를 이해하고 당사자와 소통하며 해결책을 공동 설계", weights: [["S", 1],["V", 0.5]] }, B: { text: "정책 문서를 분석해 대안 정책의 장단점을 비교 정리", weights: [["I", 1],["C", 0.5]] } },
+          { id: 5, prompt: "더 흥미로운 수업은?", A: { text: "스피치와 스토리텔링으로 메시지 전략 실습", weights: [["E", 0.7],["A", 0.8]] }, B: { text: "연구방법으로 사회조사 설계와 데이터 해석", weights: [["I", 1]] } },
+          { id: 6, prompt: "일의 방식 선호는?", A: { text: "대중 및 이해관계자와 접점을 늘려 영향 만들기", weights: [["E", 1],["S", 0.5]] }, B: { text: "백오피스에서 체계와 규정을 정교화", weights: [["C", 1]] } },
+          { id: 7, prompt: "더 끌리는 연구 스타일은?", A: { text: "현장 인터뷰와 참여관찰로 사람과 맥락을 이해", weights: [["S", 1],["V", 0.5]] }, B: { text: "공공 데이터셋을 정제하고 통계모형으로 검증", weights: [["I", 1],["C", 0.3]] } },
+          { id: 8, prompt: "더 맡고 싶은 실무는?", A: { text: "브랜드와 캠페인 콘셉트 기획 및 카피라이팅", weights: [["A", 1],["E", 0.7]] }, B: { text: "조직의 평가와 보상, 규정 정비 및 커뮤니케이션", weights: [["C", 1],["S", 0.5]] } },
+          { id: 9, prompt: "가치 관점에서 더 끌리는 일은?", A: { text: "공익을 위한 캠페인과 정책 홍보", weights: [["V", 1],["E", 0.5],["A", 0.3]] }, B: { text: "증거 기반 정책평가로 공공자원 배분 효율화", weights: [["I", 1],["C", 0.5],["V", 0.3]] } },
+          { id: 10, prompt: "콘텐츠를 만든다면?", A: { text: "대중에게 쉽게 전달되는 스토리와 비주얼", weights: [["A", 1],["E", 0.5]] }, B: { text: "팩트와 자료, 그래프 중심의 해설", weights: [["I", 1]] } },
+          { id: 11, prompt: "협업에서 강점은?", A: { text: "관계 형성과 갈등 조정, 합의 도출", weights: [["S", 1],["E", 0.3]] }, B: { text: "논리로 설득과 근거 제시, 품질 점검", weights: [["I", 1],["C", 0.3]] } },
+          { id: 12, prompt: "문제 상황에서 먼저 하는 일은?", A: { text: "사람들의 감정과 욕구 파악 후 소통 구조 개선", weights: [["S", 1],["V", 0.3]] }, B: { text: "규정과 사례를 찾아 기준을 세우고 적용", weights: [["C", 1],["I", 0.3]] } },
+          { id: 13, prompt: "더 성취감을 주는 피드백은?", A: { text: "당신 덕분에 사람들이 움직였어요", weights: [["E", 1],["S", 0.3]] }, B: { text: "당신의 분석으로 의사결정이 명확해졌어요", weights: [["I", 1],["C", 0.3]] } },
+          { id: 14, prompt: "보고서 스타일 선호는?", A: { text: "스토리 중심과 사례 위주", weights: [["A", 0.8],["E", 0.5]] }, B: { text: "표와 그래프, 근거 중심", weights: [["I", 1]] } },
+          { id: 15, prompt: "조직 이슈에서 더 중요한 것은?", A: { text: "관계 회복과 이해관계자 조정", weights: [["S", 1]] }, B: { text: "규정 준수와 절차 일관성", weights: [["C", 1]] } },
+          { id: 16, prompt: "학습 방식 선호는?", A: { text: "현장에서 배우고 바로 적용", weights: [["A", 0.6],["E", 0.4],["S", 0.3]] }, B: { text: "이론을 깊게 이해하고 체계화", weights: [["I", 0.9],["C", 0.3]] } },
+          { id: 17, prompt: "회의 전 준비에서 더 중요한 것은?", A: { text: "메시지 포인트와 스토리 라인", weights: [["A", 0.8],["E", 0.6]] }, B: { text: "데이터 팩트와 참고 문헌", weights: [["I", 1]] } },
+          { id: 18, prompt: "업무 환경 선호는?", A: { text: "대외 접점이 많은 다이내믹 환경", weights: [["E", 0.9],["S", 0.6]] }, B: { text: "집중해서 깊이 파고드는 조용한 환경", weights: [["I", 0.9]] } },
+          { id: 19, prompt: "갈등이 생기면?", A: { text: "당사자 대화를 주선하고 합의점을 찾는다", weights: [["S", 1],["E", 0.3]] }, B: { text: "정책과 규정 근거로 원칙을 제시한다", weights: [["C", 1]] } },
+          { id: 20, prompt: "글쓰기 선호는?", A: { text: "카피와 헤드라인, 스토리텔링", weights: [["A", 1],["E", 0.4]] }, B: { text: "리서치 리포트와 정책 브리프", weights: [["I", 0.9],["C", 0.4]] } },
+          { id: 21, prompt: "성과 측정에서 더 중요한 것은?", A: { text: "인지도와 도달, 참여 등의 영향 지표", weights: [["E", 0.8],["A", 0.4]] }, B: { text: "효율성과 정확성, 품질 등 운영 지표", weights: [["C", 0.9],["I", 0.5]] } },
+          { id: 22, prompt: "문제 탐색의 첫걸음은?", A: { text: "사람을 만나 맥락과 니즈를 듣는다", weights: [["S", 1],["V", 0.3]] }, B: { text: "데이터를 모아 가설을 세운다", weights: [["I", 1]] } },
+          { id: 23, prompt: "사회적 임팩트에 가치를 둔다면?", A: { text: "캠페인과 커뮤니케이션으로 인식과 행동 변화를 유도", weights: [["E", 0.8],["A", 0.5],["V", 0.5]] }, B: { text: "정책과 제도 개선으로 구조적 변화를 유도", weights: [["I", 0.8],["C", 0.6],["V", 0.6]] } },
+          { id: 24, prompt: "장기 커리어에서 더 끌리는 길은?", A: { text: "브랜드와 미디어, 공공외교 등 대외 커뮤니케이션 리더", weights: [["E", 0.9],["A", 0.6],["S", 0.5]] }, B: { text: "정책분석과 리서치, 운영전략 등 내부 전략 리더", weights: [["I", 0.9],["C", 0.6]] } },
+          { id: 25, prompt: "현장 수업이 주어진다면?", A: { text: "지역 현장에서 인터뷰와 조사를 수행", weights: [["R", 1],["S", 0.4],["I", 0.3]] }, B: { text: "기존 문헌을 검토하고 이론 정리", weights: [["I", 1]] } },
+          { id: 26, prompt: "데이터 수집 방식 선호는?", A: { text: "직접 현장에서 관찰과 설문을 실행", weights: [["R", 1],["S", 0.3]] }, B: { text: "공개 데이터와 2차 자료를 활용", weights: [["I", 0.9],["C", 0.3]] } },
+          { id: 27, prompt: "프로젝트 역할", A: { text: "현장 운영과 일정, 참여자, 공간 총괄", weights: [["R", 1],["C", 0.5]] }, B: { text: "분석과 보고서 작성 총괄", weights: [["I", 1]] } },
+          { id: 28, prompt: "캠페인 실행", A: { text: "오프라인 행사 운영과 시민 참여 유도", weights: [["R", 1],["E", 0.5],["S", 0.4]] }, B: { text: "온라인 자료 제작과 성과 측정", weights: [["I", 0.6],["A", 0.4],["C", 0.3]] } },
+          { id: 29, prompt: "문제 해결 접근", A: { text: "현장 파일럿을 빨리 돌려 피드백 받기", weights: [["R", 1],["E", 0.4]] }, B: { text: "시뮬레이션과 가설 검증 후 실행", weights: [["I", 0.9],["C", 0.3]] } }
+        ];
+
+        // ----- 전공 및 직무 프로파일 -----
+        const MAJORS = [
+          { key: "sociology", name: "사회학", vec: { I: 0.9, S: 0.7, V: 0.6 } },
+          { key: "psychology", name: "심리학", vec: { I: 0.8, S: 0.7 } },
+          { key: "politics", name: "정치외교와 정치학", vec: { E: 0.6, I: 0.7, V: 0.8 } },
+          { key: "publicAdmin", name: "행정학과 공공정책", vec: { C: 0.8, I: 0.7, V: 0.7 } },
+          { key: "comm", name: "커뮤니케이션과 미디어", vec: { E: 0.8, A: 0.8, S: 0.6 } },
+          { key: "anthro", name: "인류학", vec: { S: 0.8, I: 0.7, V: 0.6 } },
+          { key: "history", name: "역사학", vec: { I: 0.8, C: 0.6, A: 0.4 } },
+          { key: "philosophy", name: "철학", vec: { I: 0.8, V: 0.7 } },
+          { key: "linguistics", name: "언어학", vec: { I: 0.85, C: 0.5 } },
+          { key: "ir", name: "국제관계와 지역학", vec: { E: 0.6, S: 0.6, I: 0.6, V: 0.6 } }
+        ];
+
+        const ROLES = [
+          { key: "policyAnalyst", name: "정책분석가", vec: { I: 0.9, C: 0.7, V: 0.6 } },
+          { key: "prComm", name: "PR와 커뮤니케이션", vec: { E: 0.85, A: 0.7, S: 0.6 } },
+          { key: "journalist", name: "기자와 에디터", vec: { I: 0.7, A: 0.7, E: 0.6 } },
+          { key: "marketResearch", name: "시장과 여론 조사분석가", vec: { I: 0.85, A: 0.5 } },
+          { key: "hrSpecialist", name: "HR와 조직관리", vec: { S: 0.8, C: 0.7, E: 0.5 } },
+          { key: "ngoPm", name: "NGO와 국제개발 PM", vec: { V: 0.9, S: 0.7, E: 0.5, R: 0.3 } },
+          { key: "uxResearch", name: "UX 리서처", vec: { I: 0.8, S: 0.6 } },
+          { key: "dataJournalist", name: "데이터 저널리스트", vec: { I: 0.85, A: 0.6 } },
+          { key: "diplomat", name: "외교와 공공외교", vec: { E: 0.6, S: 0.6, V: 0.7 } },
+          { key: "museumCurator", name: "박물관 큐레이터", vec: { A: 0.6, C: 0.7, I: 0.6 } }
+        ];
+
+        // ----- 유틸: 코사인 유사도 -----
+        function cosineSim(vecA, vecB) {
+          let dot = 0, a2 = 0, b2 = 0;
+          for (const d of DIMS) {
+            const a = vecA[d] || 0;
+            const b = vecB[d] || 0;
+            dot += a * b;
+            a2 += a * a;
+            b2 += b * b;
+          }
+          const denom = Math.sqrt(a2) * Math.sqrt(b2);
+          return denom === 0 ? 0 : dot / denom;
+        }
+
+        function HSMatchingPrototype() {
+          const [step, setStep] = useState(0);
+          const [scores, setScores] = useState({ R: 0, E: 0, I: 0, S: 0, C: 0, A: 0, V: 0 });
+          const [losers, setLosers] = useState([]);
+          const [skipped, setSkipped] = useState([]);
+          const [adaptiveQs, setAdaptiveQs] = useState([]);
+          const [showDebug, setShowDebug] = useState(false);
+
+          const mainTotal = QUESTIONS.length;
+          const totalAll = mainTotal + adaptiveQs.length;
+
+          const progress = useMemo(() => {
+            const denom = totalAll || mainTotal;
+            const current = Math.min(Math.max(step, 0), denom);
+            return Math.round((current / denom) * 100);
+          }, [step, mainTotal, totalAll]);
+
+          function applyWeights(next, weights) {
+            const copy = { ...next };
+            for (let i = 0; i < weights.length; i++) {
+              const d = weights[i][0];
+              const v = weights[i][1];
+              copy[d] = (copy[d] || 0) + v;
+            }
+            return copy;
+          }
+
+          function handlePick(choice) {
+            const q = step <= mainTotal ? QUESTIONS[step - 1] : adaptiveQs[step - mainTotal - 1];
+            if (!q) return;
+
+            if (choice === "NONE") {
+              setSkipped((s) => s.concat(q.id));
+              setLosers((L) => L.concat([q.A, q.B]));
+            } else {
+              const selected = choice === "A" ? q.A : q.B;
+              const other = choice === "A" ? q.B : q.A;
+              setScores((prev) => applyWeights(prev, selected.weights));
+              setLosers((L) => L.concat([other]));
+            }
+
+            setStep((s) => {
+              const next = s + 1;
+              if (s === mainTotal) {
+                const generated = buildAdaptiveQuestions(scores, losers, 4);
+                setAdaptiveQs(generated);
+              }
+              return next;
+            });
+          }
+
+          function buildAdaptiveQuestions(curScores, curLosers, maxQ) {
+            const values = DIMS.map((d) => curScores[d] || 0);
+            const maxVal = Math.max(1, ...values);
+            const norm = {};
+            DIMS.forEach((d) => { norm[d] = (curScores[d] || 0) / maxVal; });
+
+            const lowDims = DIMS.slice().sort((a, b) => (norm[a] || 0) - (norm[b] || 0)).slice(0, 2);
+
+            const bucketA = curLosers.filter((c) => c.weights.some((w) => w[0] === lowDims[0]));
+            const bucketB = curLosers.filter((c) => c.weights.some((w) => w[0] === lowDims[1]));
+
+            const pairs = [];
+            const n = Math.min(maxQ, Math.max(bucketA.length, bucketB.length, 0));
+            for (let i = 0; i < n; i++) {
+              const a = bucketA[i % Math.max(1, bucketA.length)] || curLosers[i % Math.max(1, curLosers.length)];
+              const b = bucketB[i % Math.max(1, bucketB.length)] || curLosers[(i + 1) % Math.max(1, curLosers.length)];
+              pairs.push({ id: 1000 + i, prompt: "덜 선호된 영역을 다시 비교해봅시다. 더 마음이 가는 활동은?", A: a, B: b });
+            }
+
+            while (pairs.length < maxQ && curLosers.length >= 2) {
+              const a = curLosers[Math.floor(Math.random() * curLosers.length)];
+              const b = curLosers[Math.floor(Math.random() * curLosers.length)];
+              if (a !== b) pairs.push({ id: 2000 + pairs.length, prompt: "한 번 더 비교해볼까요?", A: a, B: b });
+            }
+
+            return pairs;
+          }
+
+          const result = useMemo(() => {
+            if (step <= totalAll) return null;
+            const maxVal = Math.max(1, ...DIMS.map((d) => scores[d] || 0));
+            const normObj = { R: 0, E: 0, I: 0, S: 0, C: 0, A: 0, V: 0 };
+            DIMS.forEach((d) => { normObj[d] = (scores[d] || 0) / maxVal; });
+
+            const majors = MAJORS.map((m) => ({ ...m, score: cosineSim(normObj, m.vec) })).sort((a, b) => b.score - a.score).slice(0, 3);
+            const roles = ROLES.map((r) => ({ ...r, score: cosineSim(normObj, r.vec) })).sort((a, b) => b.score - a.score).slice(0, 5);
+
+            return { norm: normObj, majors, roles };
+          }, [step, totalAll, scores]);
+
+          function generateExplanation(norm, majors, roles) {
+            const order = Object.keys(norm).map((k) => [k, norm[k]]).sort((a, b) => b[1] - a[1]);
+            const top = order.slice(0, 3);
+            const key2ko = { R: "현장 R", E: "설득 E", I: "분석 I", S: "사람 S", C: "구조 C", A: "창의 A", V: "가치 V" };
+
+            const topMajors = majors.map((m) => m.name).join(", ");
+            const topRoles = roles.map((r) => r.name).slice(0, 3).join(", ");
+
+            const lead = "당신은 " + key2ko[top[0][0]] + " 성향이 두드러지고, " + key2ko[top[1][0]] + "와 " + key2ko[top[2][0]] + " 경향도 강합니다.";
+            const majorLine = "이 조합은 " + topMajors + " 전공에 잘 맞는 프로파일입니다.";
+
+            const bullets = [];
+            if ((norm.E || 0) > 0.6 && (norm.A || 0) > 0.5) bullets.push("커뮤니케이션과 브랜드, 콘텐츠 기획 적합");
+            if ((norm.I || 0) > 0.6 && (norm.C || 0) > 0.5) bullets.push("정책과 리서치, 운영전략 등 분석 중심 업무 강점");
+            if ((norm.S || 0) > 0.6 && (norm.C || 0) > 0.5) bullets.push("HR와 조직관리 등 규정 기반 업무 적합");
+            if ((norm.R || 0) > 0.6) bullets.push("현장 실행과 프로젝트 운영에서 몰입도 높음");
+            if ((norm.V || 0) > 0.6) bullets.push("공익과 사회가치 지향도가 높아 공공과 NGO 분야 적합");
+
+            const roleLine = roles.length ? "추천 직무로는 " + topRoles + " 등이 있습니다." : "";
+            return { lead, majorLine, roleLine, bullets };
+          }
+
+          // RIASEC 레이더 데이터 (V는 별도 게이지)
+          const riasecData = useMemo(() => {
+            if (!result) return [];
+            const order = ["R", "I", "A", "S", "E", "C"]; // 보기 좋은 시계 배치
+            return order.map((k) => ({ axis: k, score: (result.norm[k] || 0) * 100 }));
+          }, [result]);
+
+          const inIntro = step === 0;
+          const inMain = step >= 1 && step <= mainTotal;
+          const inAdaptive = step > mainTotal && step <= totalAll;
+          const currentQ = inMain ? QUESTIONS[step - 1] : inAdaptive ? adaptiveQs[step - mainTotal - 1] : null;
+
+          return React.createElement('div', { className: "min-h-screen bg-gradient-to-b from-slate-50 to-white text-slate-800" },
+            React.createElement('div', { className: "max-w-3xl mx-auto px-4 py-8" },
+              React.createElement('header', { className: "mb-6 flex items-center justify-between" },
+                React.createElement('h1', { className: "text-2xl md:text-3xl font-bold tracking-tight" }, "인문/사회 전공·직무 매칭"),
+                React.createElement('div', { className: "flex items-center gap-2" },
+                  React.createElement('span', { className: "text-sm text-slate-500" }, "v1.0"),
+                  React.createElement('span', { className: "text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded-full" }, "RIASEC+V")
+                )
+              ),
+              
+              // Progress
+              React.createElement('div', { className: "w-full h-2 bg-slate-200 rounded-full overflow-hidden mb-6" },
+                React.createElement('div', { 
+                  className: "h-full bg-gradient-to-r from-blue-500 to-purple-600 transition-all duration-300 ease-out", 
+                  style: { width: `${progress}%` } 
+                })
+              ),
+
+              React.createElement('div', { className: "space-y-6" },
+                // Intro
+                inIntro && React.createElement(motion.section, { 
+                  initial: { opacity: 0, y: 20 },
+                  animate: { opacity: 1, y: 0 },
+                  className: "bg-white rounded-2xl shadow-lg p-6 border border-slate-100" 
+                },
+                  React.createElement('h2', { className: "text-xl font-semibold mb-4 text-slate-800" }, "🎯 어떻게 진행되나요?"),
+                  React.createElement('div', { className: "space-y-3 text-slate-700" },
+                    React.createElement('div', { className: "flex items-start gap-3" },
+                      React.createElement('span', { className: "flex-shrink-0 w-6 h-6 bg-blue-100 text-blue-800 rounded-full flex items-center justify-center text-sm font-medium" }, "1"),
+                      React.createElement('p', null, "각 문항에서 더 본인에게 맞는 활동을 고르거나, 둘 다 관심 없음을 선택할 수 있어요.")
+                    ),
+                    React.createElement('div', { className: "flex items-start gap-3" },
+                      React.createElement('span', { className: "flex-shrink-0 w-6 h-6 bg-purple-100 text-purple-800 rounded-full flex items-center justify-center text-sm font-medium" }, "2"),
+                      React.createElement('p', null, "1차 문항 종료 후 낮게 나온 차원을 중심으로 적응형 추가 문항을 제시합니다.")
+                    ),
+                    React.createElement('div', { className: "flex items-start gap-3" },
+                      React.createElement('span', { className: "flex-shrink-0 w-6 h-6 bg-green-100 text-green-800 rounded-full flex items-center justify-center text-sm font-medium" }, "3"),
+                      React.createElement('p', null, "RIASEC+V 모델로 분석하여 전공 Top 3, 직무 Top 5, 개인화 설명을 제공합니다.")
+                    )
+                  ),
+                  React.createElement('div', { className: "mt-6 flex gap-3" },
+                    React.createElement('button', { 
+                      onClick: () => setStep(1), 
+                      className: "px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white font-medium hover:from-blue-700 hover:to-purple-700 transition-all duration-200 shadow-lg hover:shadow-xl transform hover:-translate-y-0.5" 
+                    }, "🚀 시작하기"),
+                    React.createElement('div', { className: "text-sm text-slate-500 flex items-center" },
+                      React.createElement('span', null, "예상 소요시간: 5-7분")
+                    )
+                  )
+                ),
+
+                // Questions
+                (inMain || inAdaptive) && currentQ && React.createElement(motion.section, { 
+                  key: `q-${step}`,
+                  initial: { opacity: 0, y: 20 },
+                  animate: { opacity: 1, y: 0 },
+                  exit: { opacity: 0, y: -20 },
+                  className: "bg-white rounded-2xl shadow-lg p-6 border border-slate-100" 
+                },
+                  React.createElement('div', { className: "flex items-center justify-between mb-4" },
+                    React.createElement('p', { className: "text-sm text-slate-500" }, 
+                      inMain ? `문항 ${step} / ${mainTotal}` : `추가 문항 ${step - mainTotal} / ${adaptiveQs.length}`
+                    ),
+                    React.createElement('div', { className: "text-xs bg-slate-100 text-slate-600 px-2 py-1 rounded-full" },
+                      inMain ? "기본" : "적응형"
+                    )
+                  ),
+                  React.createElement('h2', { className: "text-lg md:text-xl font-semibold mb-6 text-slate-800" }, currentQ.prompt),
+
+                  React.createElement('div', { className: "grid md:grid-cols-3 gap-4" },
+                    ["A", "B"].map((key) =>
+                      React.createElement(motion.button, {
+                        key: key,
+                        whileHover: { scale: 1.02 },
+                        whileTap: { scale: 0.98 },
+                        onClick: () => handlePick(key),
+                        className: "text-left bg-gradient-to-br from-slate-50 to-white hover:from-blue-50 hover:to-purple-50 border border-slate-200 hover:border-blue-300 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all duration-200"
+                      },
+                        React.createElement('div', { className: "text-xs uppercase tracking-wide text-slate-500 mb-2 font-medium" }, `선택 ${key}`),
+                        React.createElement('div', { className: "text-slate-800 font-medium leading-relaxed" }, currentQ[key].text)
+                      )
+                    ),
+                    React.createElement(motion.button, {
+                      whileHover: { scale: 1.02 },
+                      whileTap: { scale: 0.98 },
+                      onClick: () => handlePick("NONE"),
+                      className: "text-left bg-white hover:bg-slate-50 border-2 border-dashed border-slate-300 hover:border-slate-400 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all duration-200"
+                    },
+                      React.createElement('div', { className: "text-xs uppercase tracking-wide text-slate-500 mb-2 font-medium" }, "선택 없음"),
+                      React.createElement('div', { className: "text-slate-600" }, "둘 다 관심 없음")
+                    )
+                  ),
+
+                  skipped.length > 0 && React.createElement('div', { className: "mt-4 text-xs text-slate-500 bg-slate-50 rounded-lg p-3" }, 
+                    `💭 지금까지 관심 없음 선택: ${skipped.length}개`
+                  )
+                ),
+
+                // Results
+                step > totalAll && result && React.createElement(motion.section, { 
+                  initial: { opacity: 0, y: 20 },
+                  animate: { opacity: 1, y: 0 },
+                  className: "bg-white rounded-2xl shadow-lg p-6 border border-slate-100" 
+                },
+                  React.createElement('div', { className: "text-center mb-6" },
+                    React.createElement('h2', { className: "text-2xl font-bold text-slate-800 mb-2" }, "🎉 분석 완료!"),
+                    React.createElement('p', { className: "text-slate-600" }, "당신의 성향에 맞는 전공과 직무를 찾았습니다")
+                  ),
+                  
+                  // RIASEC 시각화 (간단한 바 차트로 대체)
+                  React.createElement('div', { className: "mb-8" },
+                    React.createElement('h3', { className: "font-semibold mb-4 text-slate-700" }, "📊 RIASEC+V 프로파일"),
+                    React.createElement('div', { className: "grid grid-cols-2 md:grid-cols-4 gap-3" },
+                      Object.entries(result.norm).map(([key, value]) => {
+                        const labels = { R: "현장형", E: "설득형", I: "분석형", S: "사회형", C: "관습형", A: "창의형", V: "가치형" };
+                        const colors = { R: "bg-red-500", E: "bg-orange-500", I: "bg-blue-500", S: "bg-green-500", C: "bg-purple-500", A: "bg-pink-500", V: "bg-indigo-500" };
+                        return React.createElement('div', { key: key, className: "text-center" },
+                          React.createElement('div', { className: "text-xs font-medium text-slate-600 mb-1" }, `${key} (${labels[key]})`),
+                          React.createElement('div', { className: "h-2 bg-slate-200 rounded-full overflow-hidden" },
+                            React.createElement('div', { 
+                              className: `h-full ${colors[key]} transition-all duration-500`,
+                              style: { width: `${Math.round(value * 100)}%` }
+                            })
+                          ),
+                          React.createElement('div', { className: "text-xs text-slate-500 mt-1" }, `${Math.round(value * 100)}%`)
+                        );
+                      })
+                    )
+                  ),
+
+                  // 개인화 설명
+                  React.createElement('div', { className: "mb-6 p-4 bg-gradient-to-r from-blue-50 to-purple-50 rounded-xl border border-blue-200" },
+                    React.createElement('h3', { className: "font-semibold mb-3 text-slate-700 flex items-center gap-2" }, 
+                      React.createElement('span', null, "💡"), "개인화 분석"
+                    ),
+                    (() => {
+                      const exp = generateExplanation(result.norm, result.majors, result.roles);
+                      return React.createElement('div', { className: "space-y-2" },
+                        React.createElement('p', { className: "text-slate-700 leading-relaxed font-medium" }, exp.lead),
+                        React.createElement('p', { className: "text-slate-700 leading-relaxed" }, `${exp.majorLine} ${exp.roleLine}`),
+                        exp.bullets.length > 0 && React.createElement('ul', { className: "mt-3 space-y-1" },
+                          exp.bullets.map((b, i) => React.createElement('li', { 
+                            key: i, 
+                            className: "text-sm text-slate-600 flex items-start gap-2" 
+                          }, 
+                            React.createElement('span', { className: "text-blue-500 mt-0.5" }, "▸"),
+                            React.createElement('span', null, b)
+                          ))
+                        )
+                      );
+                    })()
+                  ),
+
+                  // 전공 Top 3
+                  React.createElement('div', { className: "mb-6" },
+                    React.createElement('h3', { className: "font-semibold mb-3 text-slate-700 flex items-center gap-2" }, 
+                      React.createElement('span', null, "🎓"), "추천 전공 Top 3"
+                    ),
+                    React.createElement('div', { className: "space-y-2" },
+                      result.majors.map((m, index) =>
+                        React.createElement('div', { 
+                          key: m.key, 
+                          className: "flex items-center justify-between bg-gradient-to-r from-slate-50 to-white border border-slate-200 rounded-xl p-4 hover:shadow-md transition-shadow" 
+                        },
+                          React.createElement('div', { className: "flex items-center gap-3" },
+                            React.createElement('span', { 
+                              className: `flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${
+                                index === 0 ? 'bg-yellow-100 text-yellow-800' : 
+                                index === 1 ? 'bg-gray-100 text-gray-800' : 'bg-orange-100 text-orange-800'
+                              }` 
+                            }, index + 1),
+                            React.createElement('span', { className: "font-medium text-slate-800" }, m.name)
+                          ),
+                          React.createElement('span', { className: "text-slate-500 text-sm font-medium" }, `${Math.round(m.score * 100)}%`)
+                        )
+                      )
+                    )
+                  ),
+
+                  // 직무 Top 5
+                  React.createElement('div', { className: "mb-8" },
+                    React.createElement('h3', { className: "font-semibold mb-3 text-slate-700 flex items-center gap-2" }, 
+                      React.createElement('span', null, "💼"), "추천 직무 Top 5"
+                    ),
+                    React.createElement('div', { className: "space-y-2" },
+                      result.roles.map((r, index) =>
+                        React.createElement('div', { 
+                          key: r.key, 
+                          className: "flex items-center justify-between bg-gradient-to-r from-slate-50 to-white border border-slate-200 rounded-xl p-4 hover:shadow-md transition-shadow" 
+                        },
+                          React.createElement('div', { className: "flex items-center gap-3" },
+                            React.createElement('span', { 
+                              className: "flex-shrink-0 w-8 h-8 bg-blue-100 text-blue-800 rounded-full flex items-center justify-center text-sm font-bold" 
+                            }, index + 1),
+                            React.createElement('span', { className: "font-medium text-slate-800" }, r.name)
+                          ),
+                          React.createElement('span', { className: "text-slate-500 text-sm font-medium" }, `${Math.round(r.score * 100)}%`)
+                        )
+                      )
+                    )
+                  ),
+
+                  React.createElement('div', { className: "flex flex-wrap gap-3 pt-4 border-t border-slate-200" },
+                    React.createElement('button', {
+                      onClick: () => {
+                        setScores({ R: 0, E: 0, I: 0, S: 0, C: 0, A: 0, V: 0 });
+                        setStep(0);
+                        setLosers([]);
+                        setSkipped([]);
+                        setAdaptiveQs([]);
+                      },
+                      className: "px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-purple-600 text-white font-medium hover:from-blue-700 hover:to-purple-700 transition-all duration-200 shadow-lg hover:shadow-xl"
+                    }, "🔄 다시 하기"),
+                    React.createElement('button', {
+                      onClick: () => window.scrollTo({ top: 0, behavior: "smooth" }),
+                      className: "px-6 py-3 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 transition-all duration-200"
+                    }, "⬆️ 맨 위로"),
+                    React.createElement('button', {
+                      onClick: () => {
+                        const text = `인문/사회 전공·직무 매칭 결과\n\n전공 추천: ${result.majors.map(m => m.name).join(', ')}\n직무 추천: ${result.roles.slice(0,3).map(r => r.name).join(', ')}\n\n${window.location.href}`;
+                        navigator.clipboard.writeText(text);
+                        alert('결과가 클립보드에 복사되었습니다!');
+                      },
+                      className: "px-6 py-3 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 transition-all duration-200"
+                    }, "📋 결과 복사")
+                  )
+                )
+              )
+            )
+          );
+        }
+
+        // Error Boundary
+        class ErrorBoundary extends React.Component {
+          constructor(props) {
+            super(props);
+            this.state = { hasError: false };
+          }
+
+          static getDerivedStateFromError(error) {
+            return { hasError: true };
+          }
+
+          componentDidCatch(error, errorInfo) {
+            console.error('앱 오류:', error, errorInfo);
+          }
+
+          render() {
+            if (this.state.hasError) {
+              return React.createElement('div', { className: 'error' },
+                React.createElement('h2', null, '⚠️ 오류가 발생했습니다'),
+                React.createElement('p', null, '페이지를 새로고침해주세요.'),
+                React.createElement('button', { 
+                  onClick: () => window.location.reload(),
+                  className: 'px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700'
+                }, '새로고침')
+              );
+            }
+
+            return this.props.children;
+          }
+        }
+
+        // 렌더링
+        try {
+          const root = ReactDOM.createRoot(document.getElementById('root'));
+          root.render(
+            React.createElement(ErrorBoundary, null,
+              React.createElement(HSMatchingPrototype)
+            )
+          );
+        } catch (error) {
+          console.error('렌더링 오류:', error);
+          document.getElementById('root').innerHTML = `
+            <div class="error">
+              <h2>⚠️ 로딩 오류</h2>
+              <p>브라우저를 새로고침해주세요.</p>
+              <button onclick="window.location.reload()" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">새로고침</button>
+            </div>
+          `;
+        }
+    </script>
+</body>
+</html>
